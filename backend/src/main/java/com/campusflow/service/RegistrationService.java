@@ -18,8 +18,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -178,8 +181,10 @@ public class RegistrationService {
         if (eventMapper.findById(eventId) == null) {
             throw ApiException.notFound("EVENT_NOT_FOUND", "活动不存在");
         }
-        return registrationMapper.findAdminViewsByEventId(eventId).stream()
-                .map(this::toAdminResponse)
+        List<AdminRegistrationView> views = registrationMapper.findAdminViewsByEventId(eventId);
+        Map<Long, Integer> waitlistPositions = computeWaitlistPositions(views);
+        return views.stream()
+                .map(view -> toAdminResponse(view, waitlistPositions.get(view.getId())))
                 .toList();
     }
 
@@ -310,6 +315,19 @@ public class RegistrationService {
         );
     }
 
+    private Map<Long, Integer> computeWaitlistPositions(List<AdminRegistrationView> views) {
+        List<AdminRegistrationView> waitlisted = views.stream()
+                .filter(view -> view.getStatus() == RegistrationStatus.WAITLISTED && view.getWaitlistTime() != null)
+                .sorted(Comparator.comparing(AdminRegistrationView::getWaitlistTime)
+                        .thenComparing(AdminRegistrationView::getId))
+                .toList();
+        Map<Long, Integer> positions = new HashMap<>();
+        for (int index = 0; index < waitlisted.size(); index++) {
+            positions.put(waitlisted.get(index).getId(), index + 1);
+        }
+        return positions;
+    }
+
     private AdminRegistrationResponse toAdminResponse(AdminRegistrationView view) {
         Integer waitlistPosition = null;
         if (view.getStatus() == RegistrationStatus.WAITLISTED && view.getWaitlistTime() != null) {
@@ -319,7 +337,10 @@ public class RegistrationService {
                     view.getId()
             ) + 1;
         }
+        return toAdminResponse(view, waitlistPosition);
+    }
 
+    private AdminRegistrationResponse toAdminResponse(AdminRegistrationView view, Integer waitlistPosition) {
         return new AdminRegistrationResponse(
                 view.getId(),
                 view.getUserId(),

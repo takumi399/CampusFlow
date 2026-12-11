@@ -92,4 +92,41 @@ class AdminEventLifecycleTest extends IntegrationTestBase {
         assertThat(registrationService.findViewForUser(event.getId(), student.getId()).canCancel())
                 .isFalse();
     }
+
+    @Test
+    void shouldAggregateAdminEventCountsAndComputeWaitlistPositionsInMemory() {
+        User admin = createUser("admin", UserRole.ADMIN);
+        User student1 = createUser("student1", UserRole.STUDENT);
+        User student2 = createUser("student2", UserRole.STUDENT);
+        User student3 = createUser("student3", UserRole.STUDENT);
+        Event event1 = createEvent(admin.getId(), 1);
+        Event event2 = createEvent(admin.getId(), 2);
+
+        registrationService.register(event1.getId(), student1.getId());
+        registrationService.register(event1.getId(), student2.getId());
+        registrationService.register(event1.getId(), student3.getId());
+        registrationService.register(event2.getId(), student1.getId());
+
+        var summaries = eventService.listAdminEvents();
+        AdminEventSummaryResponse summary1 = summaries.stream()
+                .filter(item -> item.id().equals(event1.getId()))
+                .findFirst()
+                .orElseThrow();
+        AdminEventSummaryResponse summary2 = summaries.stream()
+                .filter(item -> item.id().equals(event2.getId()))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(summary1.confirmedCount()).isEqualTo(1);
+        assertThat(summary1.waitlistedCount()).isEqualTo(2);
+        assertThat(summary2.confirmedCount()).isEqualTo(1);
+        assertThat(summary2.waitlistedCount()).isZero();
+
+        var adminRows = registrationService.adminRegistrations(event1.getId());
+        var waitlistedPositions = adminRows.stream()
+                .filter(row -> row.status() == RegistrationStatus.WAITLISTED)
+                .map(AdminRegistrationResponse::waitlistPosition)
+                .toList();
+        assertThat(waitlistedPositions).containsExactly(1, 2);
+    }
 }

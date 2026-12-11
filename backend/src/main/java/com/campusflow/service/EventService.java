@@ -7,6 +7,7 @@ import com.campusflow.domain.RegistrationStatus;
 import com.campusflow.dto.AdminEventSummaryResponse;
 import com.campusflow.dto.AdminEventDetailResponse;
 import com.campusflow.dto.EventDetailResponse;
+import com.campusflow.dto.EventStatusCount;
 import com.campusflow.dto.EventSummaryResponse;
 import com.campusflow.dto.EventUpsertRequest;
 import com.campusflow.dto.RegistrationResponse;
@@ -17,7 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class EventService {
@@ -55,8 +59,15 @@ public class EventService {
     }
 
     public List<AdminEventSummaryResponse> listAdminEvents() {
-        return eventMapper.findAll().stream()
-                .map(this::toAdminSummary)
+        List<Event> events = eventMapper.findAll();
+        Map<Long, EnumMap<RegistrationStatus, Long>> countsByEvent = new HashMap<>();
+        for (EventStatusCount row : registrationMapper.countAllGroupedByEventAndStatus()) {
+            countsByEvent
+                    .computeIfAbsent(row.eventId(), ignored -> new EnumMap<>(RegistrationStatus.class))
+                    .put(row.status(), row.cnt() == null ? 0L : row.cnt());
+        }
+        return events.stream()
+                .map(event -> toAdminSummary(event, toCounts(countsByEvent.get(event.getId()))))
                 .toList();
     }
 
@@ -261,8 +272,10 @@ public class EventService {
     }
 
     private AdminEventSummaryResponse toAdminSummary(Event event) {
-        Counts counts = counts(event.getId());
+        return toAdminSummary(event, counts(event.getId()));
+    }
 
+    private AdminEventSummaryResponse toAdminSummary(Event event, Counts counts) {
         return new AdminEventSummaryResponse(
                 event.getId(),
                 event.getTitle(),
@@ -276,6 +289,18 @@ public class EventService {
                 counts.waitlisted(),
                 counts.promoted(),
                 counts.checkedIn()
+        );
+    }
+
+    private Counts toCounts(EnumMap<RegistrationStatus, Long> statusCounts) {
+        if (statusCounts == null || statusCounts.isEmpty()) {
+            return new Counts(0L, 0L, 0L, 0L);
+        }
+        return new Counts(
+                statusCounts.getOrDefault(RegistrationStatus.CONFIRMED, 0L),
+                statusCounts.getOrDefault(RegistrationStatus.WAITLISTED, 0L),
+                statusCounts.getOrDefault(RegistrationStatus.PROMOTED, 0L),
+                statusCounts.getOrDefault(RegistrationStatus.CHECKED_IN, 0L)
         );
     }
 

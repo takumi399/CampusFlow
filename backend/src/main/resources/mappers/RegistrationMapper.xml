@@ -32,6 +32,14 @@
         <result column="display_name" property="displayName"/>
     </resultMap>
 
+    <resultMap id="eventStatusCountMap" type="com.campusflow.dto.EventStatusCount">
+        <constructor>
+            <arg column="event_id" javaType="java.lang.Long"/>
+            <arg column="status" javaType="com.campusflow.domain.RegistrationStatus"/>
+            <arg column="cnt" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
     <sql id="registrationColumns">
         id, event_id, user_id, status, waitlist_time, confirm_deadline,
         checked_in_at, canceled_at, created_at, updated_at
@@ -195,6 +203,12 @@
         FROM registrations
         WHERE event_id = #{eventId}
           AND status = #{status}
+    </select>
+
+    <select id="countAllGroupedByEventAndStatus" resultMap="eventStatusCountMap">
+        SELECT event_id, status, COUNT(*) AS cnt
+        FROM registrations
+        GROUP BY event_id, status
     </select>
 
     <select id="findViewsByUserId" resultMap="registrationViewMap">

@@ -4,6 +4,7 @@ import com.campusflow.domain.AdminRegistrationView;
 import com.campusflow.domain.Registration;
 import com.campusflow.domain.RegistrationStatus;
 import com.campusflow.domain.RegistrationView;
+import com.campusflow.dto.EventStatusCount;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.LocalDateTime;
@@ -51,6 +52,8 @@ public interface RegistrationMapper {
             @Param("eventId") Long eventId,
             @Param("status") RegistrationStatus status
     );
+
+    List<EventStatusCount> countAllGroupedByEventAndStatus();
 
     List<RegistrationView> findViewsByUserId(@Param("userId") Long userId);
 
