@@ -14,6 +14,7 @@ import com.campusflow.mapper.EventMapper;
 import com.campusflow.mapper.RegistrationMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -35,6 +36,7 @@ public class RegistrationService {
     private final RegistrationMapper registrationMapper;
     private final WaitlistPromotionService waitlistPromotionService;
     private final CheckInTokenService checkInTokenService;
+    private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
     public RegistrationService(
@@ -42,12 +44,14 @@ public class RegistrationService {
             RegistrationMapper registrationMapper,
             WaitlistPromotionService waitlistPromotionService,
             CheckInTokenService checkInTokenService,
+            TransactionTemplate transactionTemplate,
             Clock clock
     ) {
         this.eventMapper = eventMapper;
         this.registrationMapper = registrationMapper;
         this.waitlistPromotionService = waitlistPromotionService;
         this.checkInTokenService = checkInTokenService;
+        this.transactionTemplate = transactionTemplate;
         this.clock = clock;
     }
 
@@ -126,33 +130,39 @@ public class RegistrationService {
         return toResponse(requireView(registration.getEventId(), userId));
     }
 
-    @Transactional
     public RegistrationResponse confirm(Long registrationId, Long userId) {
-        Registration snapshot = registrationMapper.findById(registrationId);
-        if (snapshot == null) {
-            throw ApiException.notFound("REGISTRATION_NOT_FOUND", "报名记录不存在");
-        }
+        RegistrationResponse response = transactionTemplate.execute(status -> {
+            Registration snapshot = registrationMapper.findById(registrationId);
+            if (snapshot == null) {
+                throw ApiException.notFound("REGISTRATION_NOT_FOUND", "报名记录不存在");
+            }
 
-        Event event = eventMapper.findByIdForUpdate(snapshot.getEventId());
-        if (event == null) {
-            throw ApiException.notFound("EVENT_NOT_FOUND", "活动不存在");
-        }
+            Event event = eventMapper.findByIdForUpdate(snapshot.getEventId());
+            if (event == null) {
+                throw ApiException.notFound("EVENT_NOT_FOUND", "活动不存在");
+            }
 
-        Registration registration = registrationMapper.findByIdForUpdate(registrationId);
-        assertOwner(registration, userId);
-        if (registration.getStatus() != RegistrationStatus.PROMOTED) {
-            throw ApiException.conflict("NOT_PROMOTED", "当前报名不在待确认状态");
-        }
+            Registration registration = registrationMapper.findByIdForUpdate(registrationId);
+            assertOwner(registration, userId);
+            if (registration.getStatus() != RegistrationStatus.PROMOTED) {
+                throw ApiException.conflict("NOT_PROMOTED", "当前报名不在待确认状态");
+            }
 
-        LocalDateTime now = LocalDateTime.now(clock);
-        if (registration.getConfirmDeadline() == null || !now.isBefore(registration.getConfirmDeadline())) {
-            registrationMapper.markExpired(registrationId);
-            waitlistPromotionService.promoteNext(event);
+            LocalDateTime now = LocalDateTime.now(clock);
+            if (registration.getConfirmDeadline() == null || !now.isBefore(registration.getConfirmDeadline())) {
+                registrationMapper.markExpired(registrationId);
+                waitlistPromotionService.promoteNext(event);
+                return null;
+            }
+
+            registrationMapper.markConfirmedAfterPromotion(registrationId);
+            return toResponse(requireView(registration.getEventId(), userId));
+        });
+
+        if (response == null) {
             throw ApiException.conflict("PROMOTION_EXPIRED", "递补确认已过期，名额已释放");
         }
-
-        registrationMapper.markConfirmedAfterPromotion(registrationId);
-        return toResponse(requireView(registration.getEventId(), userId));
+        return response;
     }
 
     public List<RegistrationResponse> myRegistrations(Long userId) {
