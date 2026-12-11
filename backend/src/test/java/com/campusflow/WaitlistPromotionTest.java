@@ -6,7 +6,9 @@ import com.campusflow.domain.Registration;
 import com.campusflow.domain.RegistrationStatus;
 import com.campusflow.domain.User;
 import com.campusflow.domain.UserRole;
+import com.campusflow.dto.RegistrationResponse;
 import com.campusflow.mapper.RegistrationMapper;
+import com.campusflow.service.EventService;
 import com.campusflow.service.RegistrationService;
 import com.campusflow.service.WaitlistPromotionService;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,9 @@ class WaitlistPromotionTest extends IntegrationTestBase {
 
     @Autowired
     private WaitlistPromotionService waitlistPromotionService;
+
+    @Autowired
+    private EventService eventService;
 
     @Autowired
     private RegistrationMapper registrationMapper;
@@ -115,5 +120,22 @@ class WaitlistPromotionTest extends IntegrationTestBase {
         assertThat(promotedThird.getStatus()).isEqualTo(RegistrationStatus.PROMOTED);
         assertThat(promotedThird.getConfirmDeadline()).isAfter(LocalDateTime.now());
         assertThat(eventMapper.findById(event.getId()).getOccupiedCount()).isEqualTo(1);
+    }
+
+    @Test
+    void shouldRejectCancelWhenEventIsFinished() {
+        User admin = createUser("admin", UserRole.ADMIN);
+        User student = createUser("student1", UserRole.STUDENT);
+        Event event = createEvent(admin.getId(), 1);
+
+        RegistrationResponse registration = registrationService.register(event.getId(), student.getId());
+        eventService.finish(event.getId());
+
+        assertThatThrownBy(() -> registrationService.cancel(registration.id(), student.getId()))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode()).isEqualTo("EVENT_NOT_PUBLISHED"));
+
+        assertThat(registrationMapper.findById(registration.id()).getStatus())
+                .isEqualTo(RegistrationStatus.CONFIRMED);
     }
 }

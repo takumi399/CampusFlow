@@ -107,6 +107,9 @@ public class RegistrationService {
         if (event == null) {
             throw ApiException.notFound("EVENT_NOT_FOUND", "活动不存在");
         }
+        if (event.getStatus() != EventStatus.PUBLISHED) {
+            throw ApiException.conflict("EVENT_NOT_PUBLISHED", "当前活动状态不允许取消报名");
+        }
 
         Registration registration = registrationMapper.findByIdForUpdate(registrationId);
         assertOwner(registration, userId);
